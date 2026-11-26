@@ -58,7 +58,7 @@ Before implementation, write down the minimum node-to-node contract for addressi
 | 2026-11-26 | Open | Choose the first resource and node naming rules, requester authentication, wire format, and implementation language. |
 | 2026-11-26 | Open | Decide how nodes discover one another, how routes are established, and whether Capri needs a dedicated OS or its own physical network deployments. |
 
-The virtual Ethernet link passed on 2026-11-26. Two isolated Linux network namespaces exchanged one frame in each direction. See the [lab result and packet capture](FIRST_MILESTONE_PLAN.md#virtual-link-result). The permissioned exchange and separate-machine hardware run are pending.
+The [virtual Ethernet link](FIRST_MILESTONE_PLAN.md#virtual-link-result) and [permissioned exchange](FIRST_MILESTONE_PLAN.md#permissioned-exchange-result) passed on 2026-11-26. The Rust prototype uses the [v0 wire protocol](WIRE_PROTOCOL_V0.md) and passed grant, revocation, restart, wrong-key, and replay checks in the lab. The separate-machine hardware run remains open.
 
 ## Keeping this contract current
 

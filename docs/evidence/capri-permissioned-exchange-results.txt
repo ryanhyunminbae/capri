@@ -1,0 +1,10 @@
+Linux 6.8.0-117-generic aarch64
+capri-a-4609 02:00:00:00:00:01: IPv4 unconfigured, IPv6 disabled, no uplink or default route
+capri-b-4609 02:00:00:00:00:02: IPv4 unconfigured, IPv6 disabled, no uplink or default route
+PASS read before grant denied
+PASS granted record matches and second record stays inaccessible
+PASS revocation denies both a pending proof and a fresh read
+PASS replay produces no reply after regranting access
+PASS restart starts with empty grants
+PASS wrong key receives no verified result even with an active grant
+Captured 28 Ethernet frames, all EtherType 0x88b5, in both directions

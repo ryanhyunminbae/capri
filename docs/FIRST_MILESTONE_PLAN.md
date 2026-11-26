@@ -51,4 +51,33 @@ Use one Ethernet frame per message. Specify a versioned binary header, explicit 
 
 Each endpoint received and validated the other’s 60-byte Ethernet frame. A capture of all traffic at one endpoint recorded exactly two frames of EtherType `0x88B5`, one in each direction. [Guest output](evidence/capri-virtual-link-results.txt) · [Packet capture](evidence/capri-virtual-link.pcap) · [Probe source](evidence/capri-virtual-link-probe.py)
 
-The next task is to specify the four Capri protocol messages. The hardware run remains the milestone’s final acceptance check.
+## Permissioned exchange result
+
+**Passed in the virtual lab on 2026-11-26.** The Rust client read the granted record and was denied before grant, on a separate record, and after revocation. The provider also denied a valid proof for a challenge issued before revocation, ignored the replay of a consumed proof, started with empty grants after restart, and released no data to the wrong client key. The unfiltered capture contained 28 Ethernet frames, all of EtherType `0x88B5`. [Guest output](evidence/capri-permissioned-exchange-results.txt) · [Packet capture](evidence/capri-permissioned-exchange.pcap)
+
+## Physical test
+
+The final check needs two separate Linux machines and a direct Ethernet cable. Run `cargo build --locked --release` on each machine before isolation. Set `CAPRI` to the absolute path to `target/release/capri` and `LAB` to a private scratch directory. Use synthetic records and a dedicated wired interface on each device. Disconnect other network connections, leave IPv4 unconfigured, and disable IPv6 on each test interface. Save the interface and route state, and start an unfiltered capture on the provider interface with `sudo tcpdump -U -i "$INTERFACE" -w capri-physical.pcap`.
+
+On each machine, write a local seed with `"$CAPRI" keygen "$LAB/client.seed"` or `"$CAPRI" keygen "$LAB/provider.seed"`. Exchange the printed public keys and the test interface MAC addresses through a trusted local channel. Keep the seed files on their original machines. Use the recorded peer MAC and public key in these commands.
+
+```sh
+# Provider console
+sudo "$CAPRI" serve "$INTERFACE" "$CLIENT_MAC" "$LAB/provider.seed" "$CLIENT_KEY"
+
+# Client terminal
+sudo "$CAPRI" read "$INTERFACE" "$PROVIDER_MAC" "$LAB/client.seed" "$PROVIDER_KEY" demo/shared
+```
+
+Confirm the first read is denied. Type `grant demo/shared` in the provider console and wait for acknowledgement. Repeat the read for `demo/shared` and `demo/private`. Expect the exact sample record for the first and a denial for the second.
+
+Use the held-read probe from the client for the revocation case. It reads `client.seed` from the supplied directory and prints `challenge` once the provider has issued one.
+
+```sh
+sudo python3 scripts/check_virtual_exchange.py --hold "$LAB" "$CLIENT_KEY" "$PROVIDER_KEY" \
+  --interface "$INTERFACE" --client-mac "$CLIENT_MAC" --provider-mac "$PROVIDER_MAC"
+```
+
+Revoke `demo/shared` at the provider and wait for acknowledgement. Submit `prove` at the client within the challenge’s five-second lifetime and expect a signed denial. Repeat a normal read and confirm denial. Grant the resource again, submit `replay` in the held-read probe, and verify that the provider sends no result. Restart the provider while the grant is active and confirm the grant is gone. Grant access again and confirm that a client with a fresh, unpaired key receives no result.
+
+Record the Linux and binary versions, both interface configurations, pairing procedure, acknowledgements, outcomes, and packet capture. The capture should show Capri frames in both directions and no IP traffic.
