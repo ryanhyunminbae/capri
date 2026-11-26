@@ -11,18 +11,28 @@ use capri::exchange::{Provider, ReadExchange, TIMEOUT};
 use capri::wire::{Message, Outcome, ResourceName};
 use ed25519_dalek::{SigningKey, VerifyingKey};
 
-use crate::linux::{parse_mac, EthernetLink};
+use crate::linux::{forward, parse_mac, EndpointLink};
 
 const HELP: &str = "Usage:
   capri keygen SEED_FILE
-  capri serve INTERFACE PEER_MAC SEED_FILE CLIENT_PUBLIC_KEY_HEX
-  capri read INTERFACE PEER_MAC SEED_FILE PROVIDER_PUBLIC_KEY_HEX RESOURCE
+  capri serve INTERFACE PEER_MAC SEED_FILE CLIENT_PUBLIC_KEY_HEX [--via ROUTER_MAC]
+  capri read INTERFACE PEER_MAC SEED_FILE PROVIDER_PUBLIC_KEY_HEX RESOURCE [--via ROUTER_MAC]
+  capri forward INTERFACE_A NODE_A_MAC INTERFACE_B NODE_B_MAC
 
 Provider console commands: grant RESOURCE, revoke RESOURCE, quit";
 
 pub fn run() -> Result<ExitCode, Box<dyn Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    match args.as_slice() {
+    let (args, via) = match args.as_slice() {
+        [prefix @ .., flag, mac]
+            if flag == "--via"
+                && matches!(prefix.first().map(String::as_str), Some("serve" | "read")) =>
+        {
+            (prefix, Some(parse_mac(mac)?))
+        }
+        all => (all, None),
+    };
+    match args {
         [mode, seed] if mode == "keygen" => {
             let mut bytes = [0; 32];
             getrandom::getrandom(&mut bytes)?;
@@ -39,12 +49,12 @@ pub fn run() -> Result<ExitCode, Box<dyn Error>> {
             Ok(ExitCode::SUCCESS)
         }
         [mode, interface, mac, seed, public] if mode == "serve" => {
-            let link = EthernetLink::open(interface, parse_mac(mac)?)?;
+            let link = EndpointLink::open(interface, parse_mac(mac)?, via)?;
             serve(link, load_seed(seed)?, load_peer_key(public)?)?;
             Ok(ExitCode::SUCCESS)
         }
         [mode, interface, mac, seed, public, name] if mode == "read" => {
-            let link = EthernetLink::open(interface, parse_mac(mac)?)?;
+            let link = EndpointLink::open(interface, parse_mac(mac)?, via)?;
             match read(
                 &link,
                 &load_seed(seed)?,
@@ -60,6 +70,15 @@ pub fn run() -> Result<ExitCode, Box<dyn Error>> {
                     Ok(ExitCode::from(2))
                 }
             }
+        }
+        [mode, interface_a, node_a, interface_b, node_b] if mode == "forward" => {
+            forward(
+                interface_a,
+                parse_mac(node_a)?,
+                interface_b,
+                parse_mac(node_b)?,
+            )?;
+            Ok(ExitCode::SUCCESS)
         }
         [] => {
             eprintln!("{HELP}");
@@ -99,7 +118,7 @@ fn announce(message: &str) -> io::Result<()> {
     output.flush()
 }
 
-fn serve(link: EthernetLink, key: SigningKey, client: VerifyingKey) -> Result<(), Box<dyn Error>> {
+fn serve(link: EndpointLink, key: SigningKey, client: VerifyingKey) -> Result<(), Box<dyn Error>> {
     let records = HashMap::from([
         (
             ResourceName::parse("demo/shared")?,
@@ -175,7 +194,7 @@ fn apply_command(provider: &mut Provider, line: &str) -> io::Result<bool> {
 }
 
 fn read(
-    link: &EthernetLink,
+    link: &EndpointLink,
     key: &SigningKey,
     provider: &VerifyingKey,
     name: ResourceName,

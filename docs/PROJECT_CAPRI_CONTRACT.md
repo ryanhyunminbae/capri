@@ -1,8 +1,8 @@
 # Project Capri Living Contract
 
-**Last updated** · 2026-11-26  
-**Current milestone** · Demonstrate a permissioned resource exchange across a disconnected link.  
-**Project direction** · Ryan Bae approves changes to the mission and commitments.
+- **Last updated** · 2026-11-26
+- **Current milestone** · Demonstrate interoperability with independent apps and storage providers.
+- **Project direction** · Ryan Bae approves changes to the mission and commitments.
 
 ## Mission
 
@@ -45,7 +45,7 @@ Before implementation, write down the minimum node-to-node contract for addressi
 
 | Proposed proof | Evidence |
 | --- | --- |
-| Forwarding between links | Add a third node between two links. A request reaches the provider through that node and the response returns along a Capri route. |
+| Forwarding between links | [Passed with one static forwarder](STATIC_ROUTE_V0.md#acceptance). A request reached the provider through a third node between two links and the response returned over the same path. |
 | App and provider interoperability | An independently built app can use the same records with a grant. The user moves the records to a second provider and retains their identities and relationships. |
 | Operation and recovery | An independent operator brings up a compatible node from the documentation. A lost-device drill restores access while revoked credentials stay revoked. |
 
@@ -59,6 +59,8 @@ Before implementation, write down the minimum node-to-node contract for addressi
 | 2026-11-26 | Open | Decide how nodes discover one another, how routes are established, and whether Capri needs a dedicated OS or its own physical network deployments. |
 
 The [v0 permissioned exchange](WIRE_PROTOCOL_V0.md) passed its [two-VM software acceptance test](FIRST_MILESTONE_PLAN.md#two-vm-software-acceptance) on 2026-11-26. The client and provider used separate Linux kernels with no IP traffic on the private Ethernet link. The physical adapter and cable check remains open for deployment validation.
+
+The [first routed exchange](STATIC_ROUTE_V0.md) also passed. The forwarder used statically configured links, changed each outer Ethernet header, and preserved the signed inner frames. Authorization and revocation held across the route.
 
 ## Keeping this contract current
 

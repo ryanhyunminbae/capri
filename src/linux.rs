@@ -1,11 +1,12 @@
 use std::ffi::CString;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::mem::size_of;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use capri::wire::{Frame, MacAddress, ETHERTYPE, MAX_FRAME_SIZE};
+use capri::routing::{self, Envelope, INITIAL_HOPS, MAX_ROUTE_FRAME_SIZE};
+use capri::wire::{Frame, MacAddress, Message, RequestId, ETHERTYPE};
 
 fn packet_address(interface_index: libc::c_int, mac: &MacAddress) -> libc::sockaddr_ll {
     let mut address = [0; 8];
@@ -36,15 +37,19 @@ pub fn parse_mac(value: &str) -> io::Result<MacAddress> {
     Ok(mac)
 }
 
-pub struct EthernetLink {
+fn unicast(mac: MacAddress) -> bool {
+    mac[0] & 1 == 0 && mac != [0; 6]
+}
+
+struct EthernetLink {
     socket: OwnedFd,
-    pub local_mac: MacAddress,
+    local_mac: MacAddress,
     peer_mac: MacAddress,
     destination: libc::sockaddr_ll,
 }
 
 impl EthernetLink {
-    pub fn open(interface: &str, peer_mac: MacAddress) -> io::Result<Self> {
+    fn open(interface: &str, peer_mac: MacAddress) -> io::Result<Self> {
         if interface.is_empty() || interface.contains('/') || interface == "." || interface == ".."
         {
             return Err(io::Error::new(
@@ -60,7 +65,7 @@ impl EthernetLink {
         }
         let address = fs::read_to_string(format!("/sys/class/net/{interface}/address"))?;
         let local_mac = parse_mac(address.trim())?;
-        if local_mac == peer_mac || peer_mac[0] & 1 != 0 || peer_mac == [0; 6] {
+        if local_mac == peer_mac || !unicast(peer_mac) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "expected a distinct unicast peer MAC address",
@@ -99,19 +104,7 @@ impl EthernetLink {
         })
     }
 
-    pub fn send(
-        &self,
-        request_id: capri::wire::RequestId,
-        message: capri::wire::Message,
-    ) -> io::Result<()> {
-        let bytes = Frame {
-            source: self.local_mac,
-            destination: self.peer_mac,
-            request_id,
-            message,
-        }
-        .encode()
-        .map_err(io::Error::other)?;
+    fn send(&self, bytes: &[u8]) -> io::Result<()> {
         // The frame bytes and destination address are valid for the supplied lengths.
         let sent = unsafe {
             libc::sendto(
@@ -135,13 +128,13 @@ impl EthernetLink {
         Ok(())
     }
 
-    pub fn receive(&self, deadline: Instant) -> io::Result<Option<Frame>> {
+    fn receive(&self, deadline: Instant) -> io::Result<Option<Vec<u8>>> {
         let mut poll = libc::pollfd {
             fd: self.socket.as_raw_fd(),
             events: libc::POLLIN,
             revents: 0,
         };
-        let mut bytes = [0; MAX_FRAME_SIZE];
+        let mut bytes = [0; MAX_ROUTE_FRAME_SIZE];
         while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
             let timeout = remaining.as_millis().clamp(1, libc::c_int::MAX as u128) as libc::c_int;
             // The stack-allocated poll entry is writable and we pass exactly one entry.
@@ -181,11 +174,113 @@ impl EthernetLink {
             }
             return Ok(bytes
                 .get(..length as usize)
-                .and_then(|bytes| Frame::decode(bytes).ok())
                 .filter(|frame| {
-                    frame.source == self.peer_mac && frame.destination == self.local_mac
-                }));
+                    frame.len() >= 14
+                        && frame[..6] == self.local_mac
+                        && frame[6..12] == self.peer_mac
+                })
+                .map(<[u8]>::to_vec));
         }
         Ok(None)
+    }
+}
+
+pub struct EndpointLink {
+    link: EthernetLink,
+    peer_node: MacAddress,
+    routed: bool,
+}
+
+impl EndpointLink {
+    pub fn open(
+        interface: &str,
+        peer_node: MacAddress,
+        via: Option<MacAddress>,
+    ) -> io::Result<Self> {
+        let link = EthernetLink::open(interface, via.unwrap_or(peer_node))?;
+        if !unicast(peer_node) || link.local_mac == peer_node || via == Some(peer_node) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "expected distinct local, peer and router addresses",
+            ));
+        }
+        Ok(Self {
+            link,
+            peer_node,
+            routed: via.is_some(),
+        })
+    }
+
+    pub fn send(&self, request_id: RequestId, message: Message) -> io::Result<()> {
+        let frame = Frame {
+            source: self.link.local_mac,
+            destination: self.peer_node,
+            request_id,
+            message,
+        }
+        .encode()
+        .map_err(io::Error::other)?;
+        if self.routed {
+            let bytes = Envelope {
+                hops: INITIAL_HOPS,
+                inner: &frame,
+            }
+            .encode(self.link.local_mac, self.link.peer_mac)
+            .ok_or_else(|| io::Error::other("unable to encode routed Ethernet frame"))?;
+            self.link.send(&bytes)
+        } else {
+            self.link.send(&frame)
+        }
+    }
+
+    pub fn receive(&self, deadline: Instant) -> io::Result<Option<Frame>> {
+        let Some(bytes) = self.link.receive(deadline)? else {
+            return Ok(None);
+        };
+        let inner = if self.routed {
+            let Some(envelope) = Envelope::decode(&bytes).filter(|envelope| envelope.hops == 1)
+            else {
+                return Ok(None);
+            };
+            envelope.inner
+        } else {
+            &bytes
+        };
+        Ok(Frame::decode(inner).ok().filter(|frame| {
+            frame.source == self.peer_node && frame.destination == self.link.local_mac
+        }))
+    }
+}
+
+pub fn forward(
+    interface_a: &str,
+    node_a: MacAddress,
+    interface_b: &str,
+    node_b: MacAddress,
+) -> io::Result<()> {
+    if interface_a == interface_b || node_a == node_b {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "expected two distinct interfaces and endpoint addresses",
+        ));
+    }
+    let link_a = EthernetLink::open(interface_a, node_a)?;
+    let link_b = EthernetLink::open(interface_b, node_b)?;
+    {
+        let mut output = io::stdout().lock();
+        writeln!(output, "ready")?;
+        output.flush()?;
+    }
+    loop {
+        for (ingress, egress) in [(&link_a, &link_b), (&link_b, &link_a)] {
+            let Some(frame) = ingress.receive(Instant::now() + Duration::from_millis(20))? else {
+                continue;
+            };
+            if let Some(outgoing) =
+                routing::forward(&frame, ingress.peer_mac, egress.local_mac, egress.peer_mac)
+            {
+                egress.send(&outgoing)?;
+            }
+        }
     }
 }

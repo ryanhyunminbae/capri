@@ -1,0 +1,6 @@
+Linux 6.8.0-117-generic aarch64
+Three nodes, two isolated veth links, no addresses or default routes on any test interface
+PASS granted read times out with the forwarder stopped
+PASS routed read returns the granted record and preserves ungranted and revoked denials
+PASS two captures match all 16 forwarded inner frames and hops 2 -> 1 in both directions
+PASS client link 17 Capri frames, provider link 16 Capri frames, zero IP frames

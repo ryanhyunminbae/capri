@@ -54,6 +54,17 @@ def node(namespace):
     return ["ip", "netns", "exec", namespace]
 
 
+def attach_interface(namespace, interface, name, mac):
+    checked("ip", "link", "set", interface, "netns", namespace)
+    checked(*node(namespace), "ip", "link", "set", interface, "name", name, "address", mac)
+    checked(*node(namespace), "sysctl", "-w", f"net.ipv6.conf.{name}.disable_ipv6=1")
+    checked(*node(namespace), "ip", "-4", "address", "flush", "dev", name)
+    checked(*node(namespace), "ip", "link", "set", name, "up")
+    for family in ("-4", "-6"):
+        assert not checked(*node(namespace), "ip", "-o", family, "addr", "show", "dev", name)
+        assert not checked(*node(namespace), "ip", family, "route", "show", "default")
+
+
 def configure_link(cleanup):
     names = (f"capri-a-{os.getpid()}", f"capri-b-{os.getpid()}")
     interfaces = (f"cpa{os.getpid()}", f"cpb{os.getpid()}")
@@ -62,22 +73,17 @@ def configure_link(cleanup):
         cleanup.callback(checked, "ip", "netns", "del", name)
     checked("ip", "link", "add", interfaces[0], "type", "veth", "peer", "name", interfaces[1])
     for name, interface, mac in zip(names, interfaces, (CLIENT_MAC, PROVIDER_MAC)):
-        checked("ip", "link", "set", interface, "netns", name)
-        checked(*node(name), "ip", "link", "set", interface, "name", "capri0", "address", mac)
-        checked(*node(name), "sysctl", "-w", "net.ipv6.conf.capri0.disable_ipv6=1")
-        checked(*node(name), "ip", "-4", "address", "flush", "dev", "capri0")
-        checked(*node(name), "ip", "link", "set", "capri0", "up")
-        for family in ("-4", "-6"):
-            assert not checked(*node(name), "ip", "-o", family, "addr", "show", "dev", "capri0")
-            assert not checked(*node(name), "ip", family, "route", "show", "default")
+        attach_interface(name, interface, "capri0", mac)
         assert len(checked(*node(name), "ip", "-o", "link", "show").splitlines()) == 2
         print(f"{name} {mac}: IPv4 unconfigured, IPv6 disabled, no uplink or default route")
     return names
 
 
-def start_capture(cleanup, namespace, path):
+def start_capture(cleanup, namespace, path, interface="capri0", packet_count=None):
+    limit = ["-c", str(packet_count)] if packet_count is not None else []
     process = subprocess.Popen(
-        [*node(namespace), "tcpdump", "-Z", "root", "-i", "capri0", "-U", "-w", str(path)],
+        [*node(namespace), "tcpdump", "-Z", "root", "-i", interface,
+         "--immediate-mode", "-U", *limit, "-w", str(path)],
         stderr=subprocess.PIPE, text=True,
     )
     cleanup.callback(stop, process, signal.SIGINT)
@@ -89,14 +95,15 @@ def start_capture(cleanup, namespace, path):
             if not block:
                 break
             output += block
-            if b"listening on capri0" in output:
+            if f"listening on {interface}".encode() in output:
                 return process
     raise RuntimeError(f"tcpdump did not start: {output.decode(errors='replace')}")
 
 
-def start_provider(cleanup, namespace, binary, seed, client_key):
+def start_provider(cleanup, namespace, binary, seed, client_key, via=None):
+    route = ["--via", via] if via else []
     process = subprocess.Popen(
-        [*node(namespace), binary, "serve", "capri0", CLIENT_MAC, seed, client_key],
+        [*node(namespace), binary, "serve", "capri0", CLIENT_MAC, seed, client_key, *route],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
     )
     cleanup.callback(stop, process)
@@ -110,9 +117,10 @@ def command(provider, text, acknowledgement):
     assert line_from(provider.stdout) == acknowledgement
 
 
-def check_read(namespace, binary, seed, provider_key, name, status, text):
+def check_read(namespace, binary, seed, provider_key, name, status, text, via=None):
+    route = ["--via", via] if via else []
     result = subprocess.run(
-        [*node(namespace), binary, "read", "capri0", PROVIDER_MAC, seed, provider_key, name],
+        [*node(namespace), binary, "read", "capri0", PROVIDER_MAC, seed, provider_key, name, *route],
         capture_output=True, timeout=8,
     )
     assert result.returncode == status and result.stdout == text, result
@@ -190,22 +198,26 @@ def hold_read(directory, client_key, provider_key, interface, client_address, pr
             raise AssertionError("provider replied to a consumed proof")
 
 
-def verify_capture(path):
+def captured_frames(path):
     raw = path.read_bytes()
     byte_order = {b"\xd4\xc3\xb2\xa1": "<", b"\xa1\xb2\xc3\xd4": ">"}[raw[:4]]
     assert struct.unpack_from(byte_order + "I", raw, 20)[0] == 1, "expected Ethernet capture"
-    position, frames = 24, 0
-    directions = set()
+    position = 24
     while position < len(raw):
         _, _, saved_length, wire_length = struct.unpack_from(byte_order + "IIII", raw, position)
         position += 16
         frame = raw[position:position + saved_length]
-        assert len(frame) == saved_length == wire_length and frame[12:14] == ETHER_TYPE
-        directions.add((frame[:6], frame[6:12]))
-        frames += 1
+        assert len(frame) == saved_length == wire_length
+        yield frame
         position += saved_length
-    assert frames >= 28 and len(directions) == 2
-    print(f"Captured {frames} Ethernet frames, all EtherType 0x88b5, in both directions")
+
+
+def verify_capture(path):
+    frames = list(captured_frames(path))
+    assert all(frame[12:14] == ETHER_TYPE for frame in frames)
+    directions = {(frame[:6], frame[6:12]) for frame in frames}
+    assert len(frames) >= 28 and len(directions) == 2
+    print(f"Captured {len(frames)} Ethernet frames, all EtherType 0x88b5, in both directions")
 
 
 def check_virtual_exchange(binary, capture_path):
