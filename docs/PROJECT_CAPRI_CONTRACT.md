@@ -23,9 +23,9 @@ The long-term goal is an ecosystem where people can publish, discover, communica
 | Layer | Initial direction |
 | --- | --- |
 | Applications | Capri defines resource naming, data formats, app interfaces, and permissions. The reference client and a small test app exercise those rules. |
-| Network | Capri defines native message formats and peer communication. A later milestone defines addressing and forwarding across multiple links. |
+| Network | The v0 prototype defines native messages and forwards them across two links using a static route. Peer discovery and dynamic routing remain open. |
 | Operating system | Use Linux for the first exchange. A Capri distribution or a custom kernel can become its own project if we decide that control over boot, device isolation, updates, or another OS responsibility is necessary. |
-| Physical links | Start with two machines on a direct Ethernet link. Wider independent deployments require links their operators control. How to deploy those links is open. |
+| Physical links | Software acceptance uses private virtual Ethernet. Deployment validation will repeat the exchange over a direct Ethernet cable between two machines. |
 
 Linux and Ethernet are prototype foundations. The protocol specification should describe the behavior a compatible node must implement so future implementations can use other operating systems or links.
 
@@ -39,7 +39,7 @@ The [first milestone plan](FIRST_MILESTONE_PLAN.md) tracks the proposed protocol
 4. Revoke the grant on the provider. After the provider confirms revocation, a new request from that client is denied. A recipient may retain data it already received.
 5. Record the setup, wire format, and results so the experiment can be repeated. Document how the prototype identifies the requester, where it checks authorization, and what trust assumptions the demonstration makes.
 
-Before implementation, write down the minimum node-to-node contract for addressing the first peer, naming a resource, identifying the requester, and representing an allowed or denied read. Use synthetic records for these trials. The first milestone demonstrates direct communication and authorization. Automatic discovery, cross-link forwarding, client-side app permissions and isolation, portable storage, and recovery each need their own evidence.
+The [v0 protocol](WIRE_PROTOCOL_V0.md) defines peer pairing, resource naming, requester authentication, and read outcomes. The first milestone demonstrated direct communication and authorization using synthetic records.
 
 ## Next proofs
 
@@ -49,14 +49,20 @@ Before implementation, write down the minimum node-to-node contract for addressi
 | App and provider interoperability | An independently built app can use the same records with a grant. The user moves the records to a second provider and retains their identities and relationships. |
 | Operation and recovery | An independent operator brings up a compatible node from the documentation. A lost-device drill restores access while revoked credentials stay revoked. |
 
+### Interoperability acceptance
+
+Start with a client built from the written spec and fixtures without reusing the reference Rust implementation. It must read the exact granted record from the reference provider and recognize a signed denial after revocation. Then move a sample dataset to a second provider and check that independently built clients retain the supported record identities and relationships. Record the implementations used and any ambiguities the authors found in the public spec.
+
 ## Decisions and evidence
 
 | Date | State | Decision or question |
 | --- | --- | --- |
 | 2026-11-26 | Agreed | Make native operation part of the general-purpose web mission so a Capri network can run when the public internet is unavailable. |
 | 2026-11-26 | Prototype baseline | Start with a direct Ethernet link and Linux nodes so we can test Capri messages on hardware with existing drivers. |
-| 2026-11-26 | Open | Choose the first resource and node naming rules, requester authentication, wire format, and implementation language. |
-| 2026-11-26 | Open | Decide how nodes discover one another, how routes are established, and whether Capri needs a dedicated OS or its own physical network deployments. |
+| 2026-11-26 | Prototype baseline | Build the reference implementation in Rust. Use provider-local resource names, manually paired keys, and Ed25519 signatures for the [v0 exchange](WIRE_PROTOCOL_V0.md). |
+| 2026-11-26 | Verified | Use two independently booted Linux VMs to verify software acceptance. The physical adapter and cable check remains open for deployment validation. |
+| 2026-11-26 | Verified | Use a [static two-link route](STATIC_ROUTE_V0.md) with temporary MAC-based node addresses to test forwarding. |
+| 2026-11-26 | Open | Decide how nodes discover one another and establish dynamic routes, and whether Capri needs a dedicated OS or its own physical network deployments. |
 
 The [v0 permissioned exchange](WIRE_PROTOCOL_V0.md) passed its [two-VM software acceptance test](FIRST_MILESTONE_PLAN.md#two-vm-software-acceptance) on 2026-11-26. The client and provider used separate Linux kernels with no IP traffic on the private Ethernet link. The physical adapter and cable check remains open for deployment validation.
 
