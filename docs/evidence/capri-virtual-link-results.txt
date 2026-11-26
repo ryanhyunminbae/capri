@@ -1,0 +1,6 @@
+Linux 6.8.0-117-generic aarch64
+capri-a-1302: 02:00:00:00:00:01, IPv4/IPv6 addresses absent, no default routes or uplink
+capri-b-1302: 02:00:00:00:00:02, IPv4/IPv6 addresses absent, no default routes or uplink
+Node A received and validated the reply frame.
+Captured exactly two Ethernet 0x88b5 frames and zero other frames.
+Node B received and validated the request frame.
