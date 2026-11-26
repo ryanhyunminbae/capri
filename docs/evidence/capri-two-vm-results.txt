@@ -1,0 +1,10 @@
+QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)
+client Linux 6.8.0-117-generic aarch64, boot ID 41355e23-4c26-4fee-a175-15969c7613c5, eth0 only, no IP addresses or routes
+provider Linux 6.8.0-117-generic aarch64, boot ID 259a731e-8251-416d-8181-dfe81d602ab9, eth0 only, no IP addresses or routes
+PASS read before grant denied
+PASS granted record matches and second record stays inaccessible
+PASS revoked grant denies a pending proof and a fresh read
+PASS replay ignored after regranting access
+PASS provider restart starts with empty grants
+PASS wrong key receives no verified result even with an active grant
+Captured 28 Ethernet frames in both directions, all EtherType 0x88b5, with zero IP frames

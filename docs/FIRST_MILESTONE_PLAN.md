@@ -55,9 +55,20 @@ Each endpoint received and validated the other’s 60-byte Ethernet frame. A cap
 
 **Passed in the virtual lab on 2026-11-26.** The Rust client read the granted record and was denied before grant, on a separate record, and after revocation. The provider also denied a valid proof for a challenge issued before revocation, ignored the replay of a consumed proof, started with empty grants after restart, and released no data to the wrong client key. The unfiltered capture contained 28 Ethernet frames, all of EtherType `0x88B5`. [Guest output](evidence/capri-permissioned-exchange-results.txt) · [Packet capture](evidence/capri-permissioned-exchange.pcap)
 
+## Two-VM software acceptance
+
+**Passed on 2026-11-26.** The same Rust binary ran in two arm64 QEMU guests on the Mac. The guests reported different Linux boot IDs. Each had one virtual Ethernet interface and no IP addresses or routes on the test link. A local Unix-socket relay forwarded the Ethernet frames and held one proof until the provider acknowledged revocation. All grant, revocation, replay, restart, and wrong-key checks passed. The relay captured 28 Capri Ethernet frames and zero IP frames. [Guest output](evidence/capri-two-vm-results.txt) · [Packet capture](evidence/capri-two-vm.pcap)
+
+To repeat this test, use an arm64 Linux host or Colima guest with QEMU, Python 3, BusyBox static, cpio, zstd, and the running kernel’s image and modules. Inside that Linux environment, build the Capri binary and run the harness. The harness runs both QEMU guests in software and uses `sudo` only if it needs read access to the kernel image.
+
+```sh
+cargo build --locked
+python3 scripts/check_two_vm_exchange.py --binary target/debug/capri --capture /tmp/capri-two-vm.pcap
+```
+
 ## Physical test
 
-The final check needs two separate Linux machines and a direct Ethernet cable. Run `cargo build --locked --release` on each machine before isolation. Set `CAPRI` to the absolute path to `target/release/capri` and `LAB` to a private scratch directory. Use synthetic records and a dedicated wired interface on each device. Disconnect other network connections, leave IPv4 unconfigured, and disable IPv6 on each test interface. Save the interface and route state, and start an unfiltered capture on the provider interface with `sudo tcpdump -U -i "$INTERFACE" -w capri-physical.pcap`.
+The Ethernet hardware check needs two separate Linux machines and a direct cable. Run `cargo build --locked --release` on each machine before isolation. Set `CAPRI` to the absolute path to `target/release/capri` and `LAB` to a private scratch directory. Use synthetic records and a dedicated wired interface on each device. Disconnect other network connections, leave IPv4 unconfigured, and disable IPv6 on each test interface. Save the interface and route state, and start an unfiltered capture on the provider interface with `sudo tcpdump -U -i "$INTERFACE" -w capri-physical.pcap`.
 
 On each machine, write a local seed with `"$CAPRI" keygen "$LAB/client.seed"` or `"$CAPRI" keygen "$LAB/provider.seed"`. Exchange the printed public keys and the test interface MAC addresses through a trusted local channel. Keep the seed files on their original machines. Use the recorded peer MAC and public key in these commands.
 

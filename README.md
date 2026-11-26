@@ -4,7 +4,7 @@ Capri is an experiment in building an open successor to the web that can run ind
 
 ## Current status
 
-The Rust prototype has exchanged permissioned reads between two isolated Linux nodes on a virtual Ethernet link with no IP traffic. The provider served the granted record and denied access after revocation. The next check is to repeat the exchange on two physical machines connected by Ethernet.
+The Rust prototype passed the [software acceptance test](docs/FIRST_MILESTONE_PLAN.md#two-vm-software-acceptance) across two separate Linux VMs on one Mac. The provider served the granted record and denied access after revocation. The private virtual Ethernet link carried zero IP traffic. Validation with physical Ethernet adapters and a cable remains open.
 
 ## Run the virtual test
 
